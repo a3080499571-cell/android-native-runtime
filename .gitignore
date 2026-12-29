@@ -1,0 +1,20 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+
+# Native build products
+app/src/main/jniLibs/
+
+# Guest images and instance data
+*.vrom
+*.img
+*.img.gz
+instances/
+roms/
+
+# IDE / OS
+.idea/
+.DS_Store
