@@ -24,6 +24,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Unpack Wayondroid source snapshot
+        if: hashFiles('settings.gradle.kts') == ''
+        run: tar -xzf vendor/wayondroid-src.tar.gz --strip-components=1
       - name: Setup Android SDK
         run: |
           chmod +x gradlew scripts/ci/*.sh
