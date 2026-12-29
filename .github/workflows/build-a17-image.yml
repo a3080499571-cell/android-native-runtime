@@ -21,7 +21,7 @@ jobs:
           dotnet: true
           haskell: true
           large-packages: true
-          swap-storage: true
+          swap-storage: false
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
@@ -36,8 +36,10 @@ jobs:
         working-directory: aosp
         timeout-minutes: 240
         run: |
+          echo "== before sync =="; df -h /; free -h
           repo init --depth=1 -u https://android.googlesource.com/platform/manifest -b android17-qpr2-release
-          repo sync -c --force-sync -j"${{ inputs.jobs || 8 }}" --no-tags
+          repo sync -c --force-sync -j"${{ inputs.jobs || 4 }}" --no-tags --no-clone-bundle
+          echo "== repo sync done =="; df -h /; free -h
       - name: Build AOSP arm64 userdebug
         working-directory: aosp
         run: |
