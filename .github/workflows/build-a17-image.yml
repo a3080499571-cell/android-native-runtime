@@ -4,7 +4,7 @@ on:
     inputs:
       target:
         description: AOSP lunch product
-        default: aosp_arm64-trunk_staging-userdebug
+        default: sdk_phone64_arm64-aosp_current-userdebug
       jobs:
         description: repo sync jobs
         default: "8"
@@ -42,7 +42,7 @@ jobs:
         working-directory: $HOME/aosp
         run: |
           source build/envsetup.sh
-          lunch "${{ inputs.target || 'aosp_arm64-trunk_staging-userdebug' }}"
+          lunch "${{ inputs.target || 'sdk_phone64_arm64-aosp_current-userdebug' }}"
           m -j"$(nproc)" systemimage vendorimage
       - name: Collect images
         working-directory: $HOME/aosp
