@@ -25,7 +25,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git python3 curl unzip zip bc bison build-essential ccache flex g++-multilib gcc-multilib lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zlib1g-dev
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 curl unzip zip bc bison build-essential ccache flex g++-multilib gcc-multilib libncurses-dev libelf-dev liblz4-tool libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zlib1g-dev
       - name: Install repo
         run: |
           mkdir -p "$HOME/bin" "$HOME/aosp"
