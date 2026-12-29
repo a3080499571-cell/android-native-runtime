@@ -1,0 +1,60 @@
+name: build-a17-image
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: AOSP lunch product
+        default: aosp_arm64-trunk_staging-userdebug
+      jobs:
+        description: repo sync jobs
+        default: "8"
+
+jobs:
+  aosp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git python3 curl unzip zip bc bison build-essential ccache flex g++-multilib gcc-multilib lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zlib1g-dev
+      - name: Install repo
+        run: |
+          mkdir -p "$HOME/bin" "$HOME/aosp"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Sync AOSP Android 17 QPR2 (no GMS)
+        working-directory: $HOME/aosp
+        run: |
+          repo init --depth=1 -u https://android.googlesource.com/platform/manifest -b android17-qpr2-release
+          repo sync -c --force-sync -j"${{ inputs.jobs || 8 }}" --no-tags
+      - name: Build AOSP arm64 userdebug
+        working-directory: $HOME/aosp
+        run: |
+          source build/envsetup.sh
+          lunch "${{ inputs.target || 'aosp_arm64-trunk_staging-userdebug' }}"
+          m -j"$(nproc)" systemimage vendorimage
+      - name: Collect images
+        working-directory: $HOME/aosp
+        run: |
+          mkdir -p /github/workspace/a17-out
+          out="$(echo "$OUT" | sed 's#.*/##')"
+          find "out/target/product" -maxdepth 3 -type f \( -name 'system.img' -o -name 'vendor.img' -o -name 'super.img' -o -name '*.img' \) -print
+          find "out/target/product" -maxdepth 3 -type f \( -name 'system.img' -o -name 'vendor.img' \) -exec cp -f {} /github/workspace/a17-out/ \;
+          ls -lh /github/workspace/a17-out
+      - name: Upload images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android17-aosp-arm64-images
+          path: a17-out
+          if-no-files-found: warn
