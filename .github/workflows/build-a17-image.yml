@@ -28,30 +28,30 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 curl unzip zip bc bison build-essential ccache flex g++-multilib gcc-multilib libncurses-dev libelf-dev liblz4-tool libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zlib1g-dev
       - name: Install repo
         run: |
-          mkdir -p "$HOME/bin" "$HOME/aosp"
+          mkdir -p "$HOME/bin" "$GITHUB_WORKSPACE/aosp"
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
           chmod +x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
       - name: Sync AOSP Android 17 QPR2 (no GMS)
-        working-directory: $HOME/aosp
+        working-directory: aosp
         timeout-minutes: 240
         run: |
           repo init --depth=1 -u https://android.googlesource.com/platform/manifest -b android17-qpr2-release
           repo sync -c --force-sync -j"${{ inputs.jobs || 8 }}" --no-tags
       - name: Build AOSP arm64 userdebug
-        working-directory: $HOME/aosp
+        working-directory: aosp
         run: |
           source build/envsetup.sh
           lunch "${{ inputs.target || 'sdk_phone64_arm64-aosp_current-userdebug' }}"
           m -j"$(nproc)" systemimage vendorimage
       - name: Collect images
-        working-directory: $HOME/aosp
+        working-directory: aosp
         run: |
-          mkdir -p /github/workspace/a17-out
+          mkdir -p $GITHUB_WORKSPACE/a17-out
           out="$(echo "$OUT" | sed 's#.*/##')"
           find "out/target/product" -maxdepth 3 -type f \( -name 'system.img' -o -name 'vendor.img' -o -name 'super.img' -o -name '*.img' \) -print
-          find "out/target/product" -maxdepth 3 -type f \( -name 'system.img' -o -name 'vendor.img' \) -exec cp -f {} /github/workspace/a17-out/ \;
-          ls -lh /github/workspace/a17-out
+          find "out/target/product" -maxdepth 3 -type f \( -name 'system.img' -o -name 'vendor.img' \) -exec cp -f {} $GITHUB_WORKSPACE/a17-out/ \;
+          ls -lh $GITHUB_WORKSPACE/a17-out
       - name: Upload images
         if: always()
         uses: actions/upload-artifact@v4
