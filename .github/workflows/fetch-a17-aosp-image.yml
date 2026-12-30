@@ -1,0 +1,36 @@
+name: fetch-a17-aosp-image
+on:
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+      - name: Download pure AOSP Android 17 QPR2 arm64 image
+        run: |
+          url='https://sourceforge.net/projects/andyyan-gsi/files/aosp-pure-userdebug/CP4A.261205.010-gsi_arm64-cp4a-userdebug.img.gz/download'
+          curl -fL --retry 3 --retry-delay 10 -o CP4A.261205.010-gsi_arm64-cp4a-userdebug.img.gz "$url"
+          ls -lh CP4A.261205.010-gsi_arm64-cp4a-userdebug.img.gz
+          gzip -t CP4A.261205.010-gsi_arm64-cp4a-userdebug.img.gz
+      - name: Unpack image
+        run: |
+          gzip -dc CP4A.261205.010-gsi_arm64-cp4a-userdebug.img.gz > system.img
+          ls -lh system.img
+          file system.img || true
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: a17-aosp-arm64-system-image
+          path: system.img
+          compression-level: 0
+          if-no-files-found: error
