@@ -29,79 +29,44 @@ jobs:
           mkdir -p in out
           gh run download "${{ inputs.source_run_id }}" -R "${{ github.repository }}" -n android17-aosp-arm64-full-vrom -D in
           find in -maxdepth 2 -type f -printf '%s %p\n'
-      - name: Validate archive and manifest
+      - name: Validate archive and extract images
         run: |
           set -euo pipefail
           VROM="$(find in -name '*.vrom' -type f | head -1)"
           echo "vrom=$VROM"
           ls -lh "$VROM"
-          python3 - "$VROM" <<'PY2'
-import sys,zipfile,json,hashlib,os
-v=sys.argv[1]
-z=zipfile.ZipFile(v)
-bad=z.testzip()
-print('zip_bad_member=',bad)
-names=z.namelist(); print('members=',names)
-m=json.loads(z.read('manifest.json'))
-print('manifest=',json.dumps(m,ensure_ascii=False,indent=2))
-assert m.get('kind')=='waydroid', 'not waydroid kind'
-assert 'system.img' in names, 'missing system.img'
-assert 'vendor.img' in names, 'missing vendor.img'
-for n in ('system.img','vendor.img'):
-    calc=hashlib.sha256()
-    with z.open(n) as f:
-        while True:
-            b=f.read(4*1024*1024)
-            if not b: break
-            calc.update(b)
-    got=calc.hexdigest(); exp=(m.get('sha256') or {}).get(n)
-    print(n,'sha256=',got,'manifest=',exp,'ok=',got==exp)
-    assert got==exp, f'{n} checksum mismatch'
-    with open(n+'.check','wb') as out:
-        pass
-print('manifest_and_hashes_ok')
-PY2
-          python3 - "$VROM" <<'PY2'
-import sys,zipfile,os
-z=zipfile.ZipFile(sys.argv[1])
-for n in ('system.img','vendor.img'):
-    with z.open(n) as f, open(n,'wb') as out:
-        while True:
-            b=f.read(4*1024*1024)
-            if not b: break
-            out.write(b)
-    print(n, os.path.getsize(n))
-PY2
-          file system.img vendor.img
+          python3 scripts/validate_vrom.py "$VROM" | tee out/archive-report.json
+          file system.img vendor.img | tee out/file-types.txt
       - name: Validate ext4 filesystems
         run: |
           set -euo pipefail
           for img in system.img vendor.img; do
             echo "== e2fsck $img"
             e2fsck -f -n "$img" || true
-            dumpe2fs -h "$img" 2>/dev/null | grep -E 'Filesystem UUID|Filesystem features|Block count|Block size|Inode count' || true
           done
-      - name: Inspect Android 17 system contents
+      - name: Inspect Android 17 system and vendor contents
         run: |
           set -euo pipefail
-          echo '== system/bin/init'
-          debugfs -R 'stat /system/bin/init' system.img 2>&1 | head -20 || true
-          echo '== system/build.prop version keys'
-          debugfs -R 'cat /system/build.prop' system.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
-          echo '== vendor/build.prop version keys'
-          debugfs -R 'cat /vendor/build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
-          echo '== apex dir'
-          debugfs -R 'ls -l /system/apex' system.img 2>/dev/null | head -40 || true
-          echo '== vendor hw dirs'
-          debugfs -R 'ls -l /vendor/bin/hw' vendor.img 2>/dev/null | head -40 || true
-          echo '== vendor etc init'
-          debugfs -R 'ls -l /vendor/etc/init' vendor.img 2>/dev/null | head -40 || true
+          {
+            echo '== system/bin/init'
+            debugfs -R 'stat /system/bin/init' system.img 2>&1 | head -20 || true
+            echo '== system/build.prop version keys'
+            debugfs -R 'cat /system/build.prop' system.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
+            echo '== vendor/build.prop version keys'
+            debugfs -R 'cat /vendor/build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
+            echo '== apex dir'
+            debugfs -R 'ls -l /system/apex' system.img 2>/dev/null | head -40 || true
+            echo '== vendor inner build.prop'
+            debugfs -R 'cat /build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk)|ro.build.id|ro.product.cpu.abi' | head -20 || true
+            echo '== vendor hw dirs'
+            debugfs -R 'ls -l /bin/hw' vendor.img 2>/dev/null | head -40 || true
+            echo '== vendor etc init'
+            debugfs -R 'ls -l /etc/init' vendor.img 2>/dev/null | head -40 || true
+          } | tee out/content-report.txt
       - name: Upload validation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: a17-vrom-validation-report
-          path: |
-            system.img
-            vendor.img
+          path: out
           if-no-files-found: warn
