@@ -1,0 +1,49 @@
+name: fetch-a17-emulator-vrom
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: false
+      - name: Download Android 17 QPR2 arm64 emulator image
+        run: |
+          set -e
+          curl -fL --retry 5 --retry-delay 15 --retry-all-errors -o img.zip             'https://dl.google.com/android/repository/sys-img/android/arm64-v8a-37.2_r08.zip'
+          ls -lh img.zip
+          sha1sum img.zip
+          echo '77e34139ed10c0ba5e562a71785e1f4b3fecdcac  img.zip' | sha1sum -c -
+      - name: Unpack and inspect
+        run: |
+          set -e
+          mkdir -p unpack images out
+          unzip -q img.zip -d unpack
+          ls -lh unpack/arm64-v8a
+          cp unpack/arm64-v8a/system.img images/system.img
+          cp unpack/arm64-v8a/vendor.img images/vendor.img
+          cp unpack/arm64-v8a/build.prop out/build.prop || true
+          grep -E 'ro.build.version.release|ro.build.version.sdk|ro.build.version.security_patch|ro.build.id' unpack/arm64-v8a/build.prop || true
+          ls -lh images
+      - name: Pack .vrom (system + vendor, rootless)
+        run: |
+          set -e
+          python3 rom/package_vrom.py images out/android17-aosp-arm64-full.vrom             --kind waydroid             --name 'Android 17 QPR2 arm64 (AOSP no GMS)'             --android-version 17 --api-level 38             --abis arm64-v8a             --description 'Pure AOSP Android 17 QPR2 emulator image: system + vendor, no ramdisk, no GMS'
+          ls -lh out/android17-aosp-arm64-full.vrom
+      - name: Upload .vrom and metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: android17-aosp-arm64-full-vrom
+          path: |
+            out/android17-aosp-arm64-full.vrom
+            out/build.prop
+          if-no-files-found: error
