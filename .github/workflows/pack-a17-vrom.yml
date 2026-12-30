@@ -1,0 +1,45 @@
+name: pack-a17-vrom
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: run id that produced a17-aosp-arm64-system-image
+        default: "52717106198"
+      kind:
+        description: vrom kind (waydroid or vine)
+        default: waydroid
+
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+      - name: Download A17 system image artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p a17-in a17-out
+          gh run download "${{ inputs.source_run_id }}" -R "${{ github.repository }}" -n a17-aosp-arm64-system-image -D a17-in
+          ls -lh a17-in
+      - name: Pack .vrom
+        run: |
+          mkdir -p images
+          cp -f a17-in/system.img images/system.img
+          python3 vendor/wayondroid/rom/package_vrom.py images a17-out/android17-aosp-arm64.vrom             --kind "${{ inputs.kind || 'waydroid' }}"             --name "Android 17 QPR2 pure AOSP arm64"             --android-version 17 --api-level 38 --description "Pure AOSP, no GMS"
+          ls -lh a17-out
+      - name: Upload .vrom
+        uses: actions/upload-artifact@v4
+        with:
+          name: a17-aosp-arm64-vrom
+          path: a17-out/android17-aosp-arm64.vrom
+          compression-level: 0
+          if-no-files-found: error
