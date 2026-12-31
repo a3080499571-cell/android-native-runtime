@@ -53,8 +53,10 @@ jobs:
           /tmp/lpunpack -p system -p system_a super.img super_out || /tmp/lpunpack super.img super_out
           ls -lh super_out
           echo '== pick system image'
-          SYS="$(find super_out -maxdepth 1 -type f -name 'system*.img' | head -1)"
-          test -n "$SYS"
+          SYS="super_out/system.img"
+          if [ ! -f "$SYS" ]; then SYS="$(find super_out -maxdepth 1 -type f -name 'system.img' | head -1)"; fi
+          test -n "$SYS" && test -f "$SYS"
+          echo "using system image: $SYS"
           cp -f "$SYS" raw/system.img
           file raw/system.img
           ls -lh raw
