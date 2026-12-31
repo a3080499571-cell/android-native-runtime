@@ -1,0 +1,73 @@
+name: selfcheck-a17-raw-vrom
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: run id containing android17-aosp-arm64-raw-vrom
+        default: "52986249164"
+
+jobs:
+  selfcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: false
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq e2fsprogs file python3
+      - name: Download raw vrom artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p in out
+          gh run download "${{ inputs.source_run_id }}" -R "${{ github.repository }}" -n android17-aosp-arm64-raw-vrom -D in
+          find in -maxdepth 3 -type f -printf '%s %p\n'
+      - name: Validate archive manifest and hash
+        run: |
+          set -euo pipefail
+          VROM="$(find in -name '*raw.vrom' -type f | head -1)"
+          test -n "$VROM"
+          echo "VROM=$VROM"
+          ls -lh "$VROM"
+          python3 scripts/validate_vrom.py "$VROM" | tee out/archive-report.json
+          file system.img vendor.img | tee out/file-types.txt
+      - name: Check raw ext4 filesystems
+        run: |
+          set -euo pipefail
+          for img in system.img vendor.img; do
+            echo "== e2fsck $img"
+            e2fsck -f -n "$img" | tee "out/fsck-$img.txt"
+          done
+      - name: Check Android 17 system contents
+        run: |
+          set -euo pipefail
+          {
+            echo '== system build.prop'
+            debugfs -R 'cat /system/build.prop' system.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|sdk_full|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
+            echo '== system init'
+            debugfs -R 'stat /system/bin/init' system.img 2>&1 | head -12 || true
+            echo '== system apex'
+            debugfs -R 'ls -l /system/apex' system.img 2>/dev/null | head -30 || true
+            echo '== system zygote'
+            debugfs -R 'ls -l /system/etc/init' system.img 2>/dev/null | grep -E 'zygote|servicemanager|vold' | head -20 || true
+            echo '== vendor build.prop'
+            debugfs -R 'cat /build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk)|ro.build.id|ro.product.cpu.abi' | head -20 || true
+            echo '== vendor hw'
+            debugfs -R 'ls -l /bin/hw' vendor.img 2>/dev/null | head -30 || true
+            echo '== vendor etc init'
+            debugfs -R 'ls -l /etc/init' vendor.img 2>/dev/null | head -30 || true
+          } | tee out/content-report.txt
+      - name: Upload self-check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a17-raw-vrom-selfcheck-report
+          path: out
+          if-no-files-found: warn
