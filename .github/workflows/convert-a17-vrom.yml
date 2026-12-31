@@ -1,0 +1,78 @@
+name: convert-a17-vrom
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: run id containing android17-aosp-arm64-full-vrom
+        default: "52734400117"
+
+jobs:
+  convert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: false
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq e2fsprogs file unzip python3
+      - name: Download full vrom artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p in out raw super_out images
+          gh run download "${{ inputs.source_run_id }}" -R "${{ github.repository }}" -n android17-aosp-arm64-full-vrom -D in
+          find in -maxdepth 2 -type f -printf '%s %p\n'
+      - name: Unpack vrom and GPT partitions
+        run: |
+          set -euo pipefail
+          VROM="$(find in -name '*.vrom' -type f | head -1)"
+          python3 scripts/validate_vrom.py "$VROM"
+          echo "== GPT partition extraction"
+          python3 scripts/inspect_android_img.py system.img vendor.img | tee out/partition-report.json
+          # system.img GPT: index 0 vbmeta, index 1 super; vendor.img GPT: index 0 vendor
+          cp -f system.img.part1.img super.img
+          cp -f vendor.img.part0.img raw/vendor.img
+          file super.img raw/vendor.img
+          ls -lh super.img raw/vendor.img
+      - name: Download lpunpack
+        run: |
+          curl -fL --retry 3 -o /tmp/lpunpack 'https://raw.githubusercontent.com/ramabondanp/android_tools/master/bin/lpunpack'
+          chmod +x /tmp/lpunpack
+          file /tmp/lpunpack
+          /tmp/lpunpack --help | head -20 || true
+      - name: Extract logical partitions from super
+        run: |
+          set -euo pipefail
+          /tmp/lpunpack -p system -p system_a super.img super_out || /tmp/lpunpack super.img super_out
+          ls -lh super_out
+          echo '== pick system image'
+          SYS="$(find super_out -maxdepth 1 -type f -name 'system*.img' | head -1)"
+          test -n "$SYS"
+          cp -f "$SYS" raw/system.img
+          file raw/system.img
+          ls -lh raw
+          e2fsck -f -n raw/system.img || true
+          debugfs -R 'cat /system/build.prop' raw/system.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id' | head -10 || true
+          debugfs -R 'stat /system/bin/init' raw/system.img 2>&1 | head -10 || true
+      - name: Pack raw rootless vrom
+        run: |
+          set -euo pipefail
+          python3 rom/package_vrom.py raw out/android17-aosp-arm64-raw.vrom             --kind waydroid             --name 'Android 17 QPR2 arm64 raw AOSP no GMS'             --android-version 17 --api-level 38 --abis arm64-v8a             --description 'Raw ext4 system (unpacked from super) + raw vendor, rootless'
+          ls -lh out/android17-aosp-arm64-raw.vrom
+      - name: Upload converted vrom
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android17-aosp-arm64-raw-vrom
+          path: |
+            out/android17-aosp-arm64-raw.vrom
+            out/partition-report.json
+            raw
+          if-no-files-found: warn
