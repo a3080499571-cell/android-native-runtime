@@ -8,7 +8,7 @@ def gpt_partitions(path):
         hdr = f.read(92)
         if hdr[:8] != b'EFI PART':
             return []
-        part_lba, num, entsz, crc = struct.unpack_from('<QII', hdr, 72)
+        part_lba, num, entsz = struct.unpack_from('<QII', hdr, 72)
         f.seek(part_lba * 512)
         out = []
         for i in range(min(num, 128)):
