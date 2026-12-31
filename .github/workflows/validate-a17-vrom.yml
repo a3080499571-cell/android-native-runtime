@@ -37,32 +37,18 @@ jobs:
           ls -lh "$VROM"
           python3 scripts/validate_vrom.py "$VROM" | tee out/archive-report.json
           file system.img vendor.img | tee out/file-types.txt
-      - name: Validate ext4 filesystems
+      - name: Inspect GPT partitions and validate filesystems
         run: |
           set -euo pipefail
-          for img in system.img vendor.img; do
-            echo "== e2fsck $img"
-            e2fsck -f -n "$img" || true
+          python3 scripts/inspect_android_img.py system.img vendor.img | tee out/partition-report.json
+          for p in system.img.part*.img vendor.img.part*.img; do
+            [ -f "$p" ] || continue
+            echo "== $p"
+            file "$p" || true
+            e2fsck -f -n "$p" 2>&1 | tail -5 || true
+            debugfs -R 'cat /system/build.prop' "$p" 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id' | head -10 || true
+            debugfs -R 'cat /build.prop' "$p" 2>/dev/null | grep -E 'ro.build.version.(release|sdk)|ro.build.id' | head -10 || true
           done
-      - name: Inspect Android 17 system and vendor contents
-        run: |
-          set -euo pipefail
-          {
-            echo '== system/bin/init'
-            debugfs -R 'stat /system/bin/init' system.img 2>&1 | head -20 || true
-            echo '== system/build.prop version keys'
-            debugfs -R 'cat /system/build.prop' system.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
-            echo '== vendor/build.prop version keys'
-            debugfs -R 'cat /vendor/build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk|security_patch)|ro.build.id|ro.product.cpu.abi' | head -20 || true
-            echo '== apex dir'
-            debugfs -R 'ls -l /system/apex' system.img 2>/dev/null | head -40 || true
-            echo '== vendor inner build.prop'
-            debugfs -R 'cat /build.prop' vendor.img 2>/dev/null | grep -E 'ro.build.version.(release|sdk)|ro.build.id|ro.product.cpu.abi' | head -20 || true
-            echo '== vendor hw dirs'
-            debugfs -R 'ls -l /bin/hw' vendor.img 2>/dev/null | head -40 || true
-            echo '== vendor etc init'
-            debugfs -R 'ls -l /etc/init' vendor.img 2>/dev/null | head -40 || true
-          } | tee out/content-report.txt
       - name: Upload validation report
         if: always()
         uses: actions/upload-artifact@v4
